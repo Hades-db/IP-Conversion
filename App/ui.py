@@ -43,3 +43,7 @@ def format_vlsm(plan: dict) -> str:
         f"Used addresses: {plan['used']} of {network['total']}",
         f"Free addresses: {free}\n",
     ])
+
+
+def format_router(hostname: str, commands: list) -> str:
+    return "\n".join([f"---->Cisco IOS commands for {hostname}:", "", *commands, ""])

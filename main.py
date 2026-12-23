@@ -1,8 +1,9 @@
 from pathlib import Path
 
 from App.calculator import calculate
+from App.ios import parse_hostname, parse_interface, router_address, router_commands
 from App.logger import save_results_to_file
-from App.ui import format_results, format_vlsm, print_welcome_message
+from App.ui import format_results, format_router, format_vlsm, print_welcome_message
 from App.vlsm import parse_requirements, plan_vlsm
 
 LOG_FILE = Path(__file__).resolve().parent / "outputdata.txt"
@@ -68,6 +69,47 @@ def run_vlsm():
     if plan:
         print()
         show_report(format_vlsm(plan))
+        run_ios(plan["subnets"])
+
+
+def run_ios(subnets: list):
+    """Ask which interfaces connect each router to the subnets and show its commands."""
+    print("Cisco IOS commands: enter each router and its interfaces. Empty router name = finish.")
+    hostnames = set()
+    routers_in = [0] * len(subnets)
+    while True:
+        text = read_input("$:-Router name (example: R1) ==> ")
+        if not text:
+            return
+        try:
+            hostname = parse_hostname(text)
+            if hostname.lower() in hostnames:
+                raise ValueError(f"{hostname} already has its commands")
+        except ValueError as e:
+            print_error(e)
+            continue
+
+        links = {}
+        for i, subnet in enumerate(subnets):
+            network = f"{subnet['name']} {subnet['net_addr']}/{subnet['prefix']}"
+            while text := read_input(f"$:-{hostname} interface for {network} (g0/0, empty = not connected) ==> "):
+                try:
+                    interface = parse_interface(text)
+                    if interface in links:
+                        raise ValueError(f"{interface} is already used for {links[interface][0]['name']}")
+                    links[interface] = subnet, router_address(subnet, routers_in[i])
+                except ValueError as e:
+                    print_error(e)
+                    continue
+                routers_in[i] += 1
+                break
+
+        if links:
+            hostnames.add(hostname.lower())
+            print()
+            show_report(format_router(hostname, router_commands(hostname, links)))
+        else:
+            print(f"{hostname} is not connected to any subnet, nothing to configure.\n")
 
 
 def run():

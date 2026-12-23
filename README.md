@@ -36,6 +36,7 @@ The application processes raw network data dynamically to output complete diagno
 * **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
 * **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
 * **VLSM Planning:** Type `vlsm` to split a network into subnets of different sizes. The largest subnets are placed first, so no addresses are lost between them.
+* **Cisco IOS Commands:** Generates ready-to-paste interface and OSPF commands for each router in a VLSM plan.
 * **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
 
 
@@ -57,12 +58,14 @@ IP-Conversion/
 ├── App/
 │   ├── __init__.py
 │   ├── calculator.py
+│   ├── ios.py
 │   ├── logger.py
 │   ├── ui.py
 │   └── vlsm.py
 ├── tests/
 │   ├── __init__.py
 │   ├── test_calculator.py
+│   ├── test_ios.py
 │   ├── test_main.py
 │   └── test_vlsm.py
 └── .github/workflows/
@@ -134,11 +137,63 @@ Free addresses: 156 (192.168.1.100 - 192.168.1.255)
 
 <div align="center">
   
+## ⌨️ Cisco IOS Commands
+
+</div>
+
+After a VLSM plan the program asks for the routers and their interfaces. Press Enter if a router is not connected to a subnet, or at the router name to finish:
+
+```text
+$:-Router name (example: R1) ==> R1
+$:-R1 interface for Sales 192.168.1.0/26 (g0/0, empty = not connected) ==> g0/0
+$:-R1 interface for IT 192.168.1.64/27 (g0/0, empty = not connected) ==> g0/1
+$:-R1 interface for R1-R2 192.168.1.96/30 (g0/0, empty = not connected) ==> s0/0/0
+
+---->Cisco IOS commands for R1:
+
+enable
+configure terminal
+hostname R1
+interface GigabitEthernet0/0
+ description Sales
+ ip address 192.168.1.1 255.255.255.192
+ no shutdown
+ exit
+interface GigabitEthernet0/1
+ description IT
+ ip address 192.168.1.65 255.255.255.224
+ no shutdown
+ exit
+interface Serial0/0/0
+ description R1-R2
+ ip address 192.168.1.97 255.255.255.252
+ no shutdown
+ exit
+router ospf 1
+ network 192.168.1.0 0.0.0.63 area 0
+ network 192.168.1.64 0.0.0.31 area 0
+ network 192.168.1.96 0.0.0.3 area 0
+end
+```
+
+* The first router in a subnet gets the first usable IP, the next router gets the second one. Enter R1 and R2 one after another, and both ends of the link get their own addresses.
+* On a new router, answer `no` to the initial configuration dialog, press Enter to get the `Router>` prompt and paste the commands there.
+* If the lab does not use OSPF, do not paste the lines from `router ospf 1` to the last `network`.
+* If a serial link stays down, set `clock rate 64000` on the interface with the DCE end of the cable.
+* Subinterfaces for VLANs (`g0/0.10`) are not supported yet.
+* Subnet names go to `description` only if they are in Latin letters, because the IOS console does not take other alphabets.
+
+
+<div align="center">
+  
 ## 📈 Changelog & Version History
 
 </div>
 
-### 🟢 Version 1.2 (Current Stable)
+### 🟢 Version 1.3 (Current Stable)
+* **Add:** Cisco IOS commands for the routers of a VLSM plan: interfaces, addresses and OSPF.
+
+### 🟡 Version 1.2
 * **Add:** VLSM calculator (`vlsm` command): splits a network into subnets for a given number of hosts and shows the free space left.
 
 ### 🟡 Version 1.1
