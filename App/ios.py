@@ -62,11 +62,59 @@ def parse_ports(text: str, used: list) -> list:
     return ports
 
 
-def router_address(subnet: dict, position: int) -> str:
-    """Address of a router in the subnet: the first router gets the first usable IP, and so on."""
+def parse_choice(text: str, count: int) -> list:
+    """Parse '1, 3' or 'all' into list positions from 0."""
+    if text.lower() == "all":
+        return list(range(count))
+    numbers = [str(number) for number in range(1, count + 1)]
+    items = text.replace(",", " ").split()
+    if not items or not set(items) <= set(numbers):
+        raise ValueError(f"Invalid choice: '{text}', enter numbers from 1 to {count} or 'all'")
+    return [i for i, number in enumerate(numbers) if number in items]
+
+
+def router_address(subnet: dict, position: int, dhcp_reserved: int = None) -> str:
+    """Address of a router in the subnet: the first router gets the first usable IP, and so on.
+
+    If a DHCP server works in the subnet, only the addresses reserved from it can be used.
+    """
+    if dhcp_reserved is not None and position >= dhcp_reserved:
+        raise ValueError(f"DHCP gives out all the other addresses of {subnet['name']}, "
+                         "enter this router before the router with DHCP")
     if position >= subnet["hosts"]:
         raise ValueError(f"{subnet['name']} has no free addresses for one more router")
     return str(IPv4Address(subnet["first_ip"]) + position)
+
+
+def reserve_addresses(subnet: dict, routers: int) -> int:
+    """How many first addresses DHCP must not give out.
+
+    Up to 10 for routers and devices with static addresses, but never so many
+    that the planned number of hosts (one of them is the router) does not fit.
+    """
+    spare = subnet["hosts"] - subnet["needed"]
+    return max(routers, min(10, spare + 1))
+
+
+def dhcp_commands(pools: list, dns=None) -> list:
+    """Build DHCP server commands from [(subnet, router address, number of reserved addresses)]."""
+    commands = []
+    for subnet, _, reserved in pools:
+        last = f" {IPv4Address(subnet['first_ip']) + (reserved - 1)}" if reserved > 1 else ""
+        commands.append(f"ip dhcp excluded-address {subnet['first_ip']}{last}")
+    names = set()
+    for subnet, gateway, _ in pools:
+        # A repeated name would change the first pool instead of creating a new one.
+        name = subnet["name"].replace(" ", "_")
+        if not is_console_text(name) or name.lower() in names:
+            name = f"NET-{subnet['net_addr']}"
+        names.add(name.lower())
+        commands += [f"ip dhcp pool {name}", f" network {subnet['net_addr']} {subnet['mask_dec']}",
+                     f" default-router {gateway}"]
+        if dns:
+            commands.append(f" dns-server {dns}")
+        commands.append(" exit")
+    return commands
 
 
 def is_console_text(text: str) -> bool:
@@ -84,8 +132,8 @@ def trunk_vlans(links: dict) -> dict:
     return trunks
 
 
-def router_commands(hostname: str, links: dict) -> list:
-    """Build IOS commands from {interface: (subnet, address)}."""
+def router_commands(hostname: str, links: dict, dhcp: list = ()) -> list:
+    """Build IOS commands from {interface: (subnet, address)} and dhcp_commands()."""
     commands = ["enable", "configure terminal", f"hostname {hostname}"]
     enabled = set(links)
     for interface, (subnet, address) in links.items():
@@ -104,6 +152,7 @@ def router_commands(hostname: str, links: dict) -> list:
         if not vlan:
             commands.append(" no shutdown")
         commands.append(" exit")
+    commands += dhcp
     commands.append("router ospf 1")
     commands += [f" network {subnet['net_addr']} {subnet['wildcard']} area 0" for subnet, _ in links.values()]
     commands.append("end")

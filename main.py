@@ -1,8 +1,9 @@
+from collections import Counter
 from pathlib import Path
 
-from App.calculator import calculate
-from App.ios import (parse_hostname, parse_interface, parse_ports, router_address, router_commands,
-                     switch_commands, trunk_vlans)
+from App.calculator import calculate, parse_ip
+from App.ios import (dhcp_commands, parse_choice, parse_hostname, parse_interface, parse_ports, reserve_addresses,
+                     router_address, router_commands, switch_commands, trunk_vlans)
 from App.logger import save_results_to_file
 from App.ui import format_commands, format_results, format_vlsm, print_welcome_message
 from App.vlsm import parse_requirements, plan_vlsm
@@ -94,15 +95,17 @@ def run_ios(subnets: list):
     """Ask which interfaces connect each router to the subnets and show its commands."""
     print("Cisco IOS commands: enter each router and its interfaces. Empty router name = finish.")
     hostnames = set()
-    routers_in = [0] * len(subnets)
+    routers_in = Counter()  # Network address: number of routers in the subnet.
+    reserved = {}  # Network address: number of addresses that DHCP does not give out.
     while hostname := ask_hostname("$:-Router name (example: R1) ==> ", hostnames):
         links = {}
-        for i, subnet in enumerate(subnets):
+        for subnet in subnets:
             def parse(text):
                 interface = parse_interface(text)
                 if interface in links:
                     raise ValueError(f"{interface} is already used for {links[interface][0]['name']}")
-                return interface, router_address(subnet, routers_in[i])
+                net_addr = subnet["net_addr"]
+                return interface, router_address(subnet, routers_in[net_addr], reserved.get(net_addr))
 
             network = f"{subnet['name']} {subnet['net_addr']}/{subnet['prefix']}"
             answer = ask(f"$:-{hostname} interface for {network} "
@@ -110,16 +113,40 @@ def run_ios(subnets: list):
             if answer:
                 interface, address = answer
                 links[interface] = subnet, address
-                routers_in[i] += 1
+                routers_in[subnet["net_addr"]] += 1
 
         if not links:
             print(f"{hostname} is not connected to any subnet, nothing to configure.\n")
             continue
         hostnames.add(hostname.lower())
+        dhcp = ask_dhcp(hostname, links, routers_in, reserved)
         print()
-        show_report(format_commands(hostname, router_commands(hostname, links)))
+        show_report(format_commands(hostname, router_commands(hostname, links, dhcp)))
         for port, vlans in trunk_vlans(links).items():
             run_switches(f"{hostname} {port}", vlans, hostnames)
+
+
+def ask_dhcp(hostname: str, links: dict, routers_in: Counter, reserved: dict) -> list:
+    """Ask which subnets get their addresses from this router and build the DHCP commands."""
+    # A /30 is a link between routers, and two DHCP servers would give out the same addresses.
+    lans = [(subnet, address) for interface, (subnet, address) in links.items()
+            if not interface.startswith(("Serial", "Loopback")) and subnet["net_addr"] not in reserved
+            and subnet["hosts"] > max(2, routers_in[subnet["net_addr"]])]
+    if not lans:
+        return []
+    names = ", ".join(f"{number} {subnet['name']}" for number, (subnet, _) in enumerate(lans, 1))
+    chosen = ask(f"$:-{hostname} DHCP for subnets: {names} (example: 1, 2 or all, empty = none) ==> ",
+                 lambda text: parse_choice(text, len(lans)))
+    if not chosen:
+        return []
+    dns = ask("$:-DNS server for DHCP (example: 8.8.8.8, empty = none) ==> ", parse_ip)
+
+    pools = []
+    for subnet, address in (lans[i] for i in chosen):
+        net_addr = subnet["net_addr"]
+        reserved[net_addr] = reserve_addresses(subnet, routers_in[net_addr])
+        pools.append((subnet, address, reserved[net_addr]))
+    return dhcp_commands(pools, dns)
 
 
 def run_switches(router_port: str, vlans: dict, hostnames: set):

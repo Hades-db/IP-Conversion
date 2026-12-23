@@ -2,8 +2,8 @@ import unittest
 from ipaddress import IPv4Interface, IPv4Network
 
 from App.calculator import calculate
-from App.ios import (parse_hostname, parse_interface, parse_ports, router_address, router_commands,
-                     switch_commands, trunk_vlans)
+from App.ios import (dhcp_commands, parse_choice, parse_hostname, parse_interface, parse_ports, reserve_addresses,
+                     router_address, router_commands, switch_commands, trunk_vlans)
 from App.vlsm import parse_requirements, plan_vlsm
 
 
@@ -55,6 +55,14 @@ class ParseTest(unittest.TestCase):
         for text in ("", "fa0/1,", "1-10", "x0/1", "fa0/1-", "fa0/10-1", "fa0/1-fa0/5", "g0/1.10", "s0/0/0", "vlan10", "po1"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "^Invalid"):
                 parse_ports(text, [])
+
+    def test_choice(self):
+        for text, expected in (("all", [0, 1, 2]), ("ALL", [0, 1, 2]), ("3,1", [0, 2]), ("2 2", [1])):
+            with self.subTest(text=text):
+                self.assertEqual(parse_choice(text, 3), expected)
+        for text in ("0", "4", "1-3", "yes", ",", "1, x", "١"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "from 1 to 3 or 'all'"):
+                parse_choice(text, 3)
 
     def test_hostname(self):
         for text in ("R1", "r", "Branch-Office-2", "R" * 63):
@@ -152,6 +160,49 @@ interface GigabitEthernet0/1
         self.assertEqual([router_address(link, i) for i in (0, 1)], ["192.168.1.1", "192.168.1.2"])
         with self.assertRaisesRegex(ValueError, "R1-R2 has no free addresses"):
             router_address(link, 2)
+
+
+class DhcpTest(unittest.TestCase):
+    def test_reserved_addresses(self):
+        for hosts, routers, reserved in ((50, 1, 10), (30, 1, 1), (28, 1, 3), (30, 2, 2), (31, 1, 10), (33, 12, 12)):
+            with self.subTest(hosts=hosts, routers=routers):
+                (subnet,) = subnets(f"A {hosts}")
+                self.assertEqual(reserve_addresses(subnet, routers), reserved)
+
+    def test_every_planned_host_gets_an_address(self):
+        for hosts in range(3, 1023):
+            (subnet,) = subnets(f"A {hosts}", "10.0.0.0", "/8")
+            self.assertGreaterEqual(subnet["hosts"] - reserve_addresses(subnet, 1), hosts - 1)
+
+    def test_routers_get_only_reserved_addresses(self):
+        (subnet,) = subnets("Sales 28")
+        self.assertEqual(router_address(subnet, 2, 3), "192.168.1.3")
+        with self.assertRaisesRegex(ValueError, "DHCP gives out all the other addresses of Sales"):
+            router_address(subnet, 3, 3)
+
+    def test_commands(self):
+        sales, it = subnets("Sales Dept 50, IT 30")
+        commands = dhcp_commands([(sales, "192.168.1.1", 10), (it, "192.168.1.66", 1)], "8.8.8.8")
+        self.assertEqual("\n".join(commands), """\
+ip dhcp excluded-address 192.168.1.1 192.168.1.10
+ip dhcp excluded-address 192.168.1.65
+ip dhcp pool Sales_Dept
+ network 192.168.1.0 255.255.255.192
+ default-router 192.168.1.1
+ dns-server 8.8.8.8
+ exit
+ip dhcp pool IT
+ network 192.168.1.64 255.255.255.224
+ default-router 192.168.1.66
+ dns-server 8.8.8.8
+ exit""")
+        self.assertNotIn("dns-server", " ".join(dhcp_commands([(sales, "192.168.1.1", 10)])))
+        self.assertIn("ip dhcp pool IT", router_commands("R1", {}, commands))
+
+    def test_pool_names_are_unique(self):
+        pools = [(subnet, subnet["first_ip"], 1) for subnet in subnets("LAN 60, lan 50, Бухгалтерия 20")]
+        self.assertEqual([line for line in dhcp_commands(pools) if "pool" in line],
+                         ["ip dhcp pool LAN", "ip dhcp pool NET-192.168.1.64", "ip dhcp pool NET-192.168.1.128"])
 
 
 class SwitchCommandsTest(unittest.TestCase):
