@@ -36,7 +36,7 @@ The application processes raw network data dynamically to output complete diagno
 * **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
 * **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
 * **VLSM Planning:** Type `vlsm` to split a network into subnets of different sizes. The largest subnets are placed first, so no addresses are lost between them.
-* **Cisco IOS Commands:** Generates ready-to-paste interface and OSPF commands for each router in a VLSM plan.
+* **Cisco IOS Commands:** Generates ready-to-paste commands for the routers (interfaces, VLAN subinterfaces, OSPF) and switches (VLANs, trunk and access ports) of a VLSM plan.
 * **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
 
 
@@ -202,16 +202,46 @@ interface GigabitEthernet0/0.20
  exit
 ```
 
-The switch is configured separately. Its port to the router must be a trunk, and the VLANs must exist (use your own port number):
+### Switch commands
+
+If a router has VLAN subinterfaces, the program then asks for the switches connected to that router port:
 
 ```text
+Switches connected to R1 GigabitEthernet0/0, VLANs: 10 Sales, 20 IT. Empty switch name = finish.
+$:-Switch name (example: S1) ==> S1
+$:-S1 trunk ports to the router and other switches (example: g0/1) ==> g0/1
+$:-S1 ports for VLAN 10 Sales (example: fa0/1-10, empty = none) ==> fa0/1-10
+$:-S1 ports for VLAN 20 IT (example: fa0/1-10, empty = none) ==> fa0/11-20
+
+---->Cisco IOS commands for S1:
+
+enable
+configure terminal
+hostname S1
 vlan 10
+ name Sales
+ exit
 vlan 20
-interface g0/1
+ name IT
+ exit
+interface GigabitEthernet0/1
  switchport mode trunk
+ exit
+interface range FastEthernet0/1 - 10
+ switchport mode access
+ switchport access vlan 10
+ exit
+interface range FastEthernet0/11 - 20
+ switchport mode access
+ switchport access vlan 20
+ exit
+end
 ```
 
-If one of the VLANs is the native VLAN of the trunk, add `native` to its command: `encapsulation dot1Q 99 native`.
+* Ports can be a list with ranges: `fa0/1-10, fa0/15`. A port cannot be used twice on one switch.
+* The trunk keeps the default native VLAN 1. If you change it, add `native` to that VLAN on the router: `encapsulation dot1Q 99 native`.
+* On a multilayer switch (3560 and similar) enter `switchport trunk encapsulation dot1q` before `switchport mode trunk`.
+* VLAN numbers above 1005 usually need `vtp mode transparent` on the switch.
 
 
 <div align="center">
@@ -220,7 +250,11 @@ If one of the VLANs is the native VLAN of the trunk, add `native` to its command
 
 </div>
 
-### 🟢 Version 1.4 (Current Stable)
+### 🟢 Version 1.5 (Current Stable)
+* **Add:** Cisco IOS commands for switches: VLANs, trunk ports and access ports.
+* **Fix:** VLAN 1 on a subinterface is marked as `native`, the reserved VLANs 1002-1005 are refused.
+
+### 🟡 Version 1.4
 * **Add:** VLAN subinterfaces (`g0/0.10`) with `encapsulation dot1Q` in the Cisco IOS commands.
 
 ### 🟡 Version 1.3

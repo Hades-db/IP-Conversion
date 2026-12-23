@@ -2,7 +2,8 @@ import unittest
 from ipaddress import IPv4Interface, IPv4Network
 
 from App.calculator import calculate
-from App.ios import parse_hostname, parse_interface, router_address, router_commands
+from App.ios import (parse_hostname, parse_interface, parse_ports, router_address, router_commands,
+                     switch_commands, trunk_vlans)
 from App.vlsm import parse_requirements, plan_vlsm
 
 
@@ -30,18 +31,36 @@ class ParseTest(unittest.TestCase):
                 parse_interface(text)
 
     def test_invalid_vlans_are_rejected(self):
-        for text in ("g0/0.0", "g0/0.4095"):
+        for text in ("g0/0.0", "g0/0.4095", "g0/0.1002", "g0/0.1005"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "from 1 to 4094"):
                 parse_interface(text)
         for text in ("s0/0/0.10", "lo0.10", "vlan10.10"):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "only on Ethernet"):
                 parse_interface(text)
 
+    def test_switch_ports(self):
+        ports = parse_ports("fa0/1-10, Gig0/2 ,fa0/12 - 13, g1/0/5-5", [])
+        self.assertEqual([str(port) for port in ports], [
+            "range FastEthernet0/1 - 10", "GigabitEthernet0/2", "range FastEthernet0/12 - 13", "GigabitEthernet1/0/5",
+        ])
+
+    def test_overlapping_switch_ports_are_rejected(self):
+        used = parse_ports("fa0/5-10", [])
+        for text in ("fa0/5", "fa0/10", "fa0/1-5", "fa0/10-12", "fa0/1-24", "fa0/6-7", "g0/1, g0/1", "g0/1-3, g0/2"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "already used"):
+                parse_ports(text, used)
+        self.assertEqual(len(parse_ports("fa0/1-4, fa0/11-24, g0/5, fa1/5", used)), 4)
+
+    def test_invalid_switch_ports_are_rejected(self):
+        for text in ("", "fa0/1,", "1-10", "x0/1", "fa0/1-", "fa0/10-1", "fa0/1-fa0/5", "g0/1.10", "s0/0/0", "vlan10", "po1"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "^Invalid"):
+                parse_ports(text, [])
+
     def test_hostname(self):
         for text in ("R1", "r", "Branch-Office-2", "R" * 63):
             self.assertEqual(parse_hostname(text), text)
         for text in ("1R", "R 1", "R1-", "R_1", "Роутер", "R" * 64):
-            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Invalid router name"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Invalid device name"):
                 parse_hostname(text)
 
 
@@ -106,6 +125,12 @@ interface GigabitEthernet0/1
                 self.assertEqual(commands.count("interface GigabitEthernet0/0"), 1)
                 self.assertEqual(commands.count(" no shutdown"), 1)
 
+    def test_vlan_1_is_native(self):
+        (subnet,) = subnets("Office 50")
+        for vlan, command in ((1, " encapsulation dot1Q 1 native"), (11, " encapsulation dot1Q 11")):
+            with self.subTest(vlan=vlan):
+                self.assertIn(command, router_commands("R1", {f"GigabitEthernet0/0.{vlan}": (subnet, "192.168.1.1")}))
+
     def test_names_the_console_cannot_take_are_left_out(self):
         for name in ("Бухгалтерия", "Sales?", "Sa\x1bles"):
             with self.subTest(name=name):
@@ -127,6 +152,47 @@ interface GigabitEthernet0/1
         self.assertEqual([router_address(link, i) for i in (0, 1)], ["192.168.1.1", "192.168.1.2"])
         with self.assertRaisesRegex(ValueError, "R1-R2 has no free addresses"):
             router_address(link, 2)
+
+
+class SwitchCommandsTest(unittest.TestCase):
+    def test_vlans_are_grouped_by_router_port(self):
+        a, b, c, link = subnets("A 50, B 20, C 10, R1-R2 2")
+        links = {"GigabitEthernet0/0.10": (a, ""), "GigabitEthernet0/1.10": (b, ""),
+                 "GigabitEthernet0/0.20": (c, ""), "Serial0/0/0": (link, "")}
+        self.assertEqual(trunk_vlans(links), {"GigabitEthernet0/0": {10: "A", 20: "C"}, "GigabitEthernet0/1": {10: "B"}})
+
+    def test_commands(self):
+        commands = switch_commands("S1", {10: "Sales Dept", 20: "IT"}, parse_ports("g0/1", []),
+                                   {10: parse_ports("fa0/1-10, fa0/15", []), 20: []})
+        self.assertEqual("\n".join(commands), """\
+enable
+configure terminal
+hostname S1
+vlan 10
+ name Sales_Dept
+ exit
+vlan 20
+ name IT
+ exit
+interface GigabitEthernet0/1
+ switchport mode trunk
+ exit
+interface range FastEthernet0/1 - 10
+ switchport mode access
+ switchport access vlan 10
+ exit
+interface FastEthernet0/15
+ switchport mode access
+ switchport access vlan 10
+ exit
+end""")
+
+    def test_vlan_names(self):
+        vlans = {1: "Office", 10: "Бухгалтерия", 20: "A" * 40, 30: "A" * 32, 40: "Guests"}
+        commands = switch_commands("S1", vlans, [], {})
+        self.assertNotIn("vlan 1", commands)
+        self.assertEqual([line for line in commands if line.startswith("vlan")], ["vlan 10", "vlan 20", "vlan 30", "vlan 40"])
+        self.assertEqual([line for line in commands if " name" in line], [" name " + "A" * 32, " name Guests"])
 
 
 if __name__ == "__main__":

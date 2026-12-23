@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from App.calculator import calculate
-from App.ios import parse_hostname, parse_interface, router_address, router_commands
+from App.ios import (parse_hostname, parse_interface, parse_ports, router_address, router_commands,
+                     switch_commands, trunk_vlans)
 from App.logger import save_results_to_file
-from App.ui import format_results, format_router, format_vlsm, print_welcome_message
+from App.ui import format_commands, format_results, format_vlsm, print_welcome_message
 from App.vlsm import parse_requirements, plan_vlsm
 
 LOG_FILE = Path(__file__).resolve().parent / "outputdata.txt"
@@ -39,6 +40,16 @@ def show_report(report: str):
         print(f"WARNING: the result was not saved to {LOG_FILE.name}: {e}\n")
 
 
+def ask(prompt: str, parse):
+    """Repeat the question until parse() accepts the answer. None for an empty line."""
+    while text := read_input(prompt):
+        try:
+            return parse(text)
+        except ValueError as e:
+            print_error(e)
+    return None
+
+
 def run_vlsm():
     """Ask for a network and its subnets; an empty line at any step goes on or back."""
     network = None
@@ -54,17 +65,14 @@ def run_vlsm():
     print("Enter a name and the number of hosts, count the router's IP too. Empty line = calculate.")
     requirements = []
     plan = None
-    while True:
-        text = read_input(f"$:-Subnet {len(requirements) + 1} (example: Sales 50) ==> ")
-        if not text:
-            break
-        try:
-            # Plan after every line, so a subnet that does not fit is refused at once.
-            updated = requirements + parse_requirements(text)
-            plan = plan_vlsm(network, updated)
-            requirements = updated
-        except ValueError as e:
-            print_error(e)
+
+    def add(text):
+        # Plan after every line, so a subnet that does not fit is refused at once.
+        updated = requirements + parse_requirements(text)
+        return updated, plan_vlsm(network, updated)
+
+    while answer := ask(f"$:-Subnet {len(requirements) + 1} (example: Sales 50) ==> ", add):
+        requirements, plan = answer
 
     if plan:
         print()
@@ -72,45 +80,68 @@ def run_vlsm():
         run_ios(plan["subnets"])
 
 
+def ask_hostname(prompt: str, used: set):
+    def parse(text):
+        hostname = parse_hostname(text)
+        if hostname.lower() in used:
+            raise ValueError(f"{hostname} already has its commands")
+        return hostname
+
+    return ask(prompt, parse)
+
+
 def run_ios(subnets: list):
     """Ask which interfaces connect each router to the subnets and show its commands."""
     print("Cisco IOS commands: enter each router and its interfaces. Empty router name = finish.")
     hostnames = set()
     routers_in = [0] * len(subnets)
-    while True:
-        text = read_input("$:-Router name (example: R1) ==> ")
-        if not text:
-            return
-        try:
-            hostname = parse_hostname(text)
-            if hostname.lower() in hostnames:
-                raise ValueError(f"{hostname} already has its commands")
-        except ValueError as e:
-            print_error(e)
-            continue
-
+    while hostname := ask_hostname("$:-Router name (example: R1) ==> ", hostnames):
         links = {}
         for i, subnet in enumerate(subnets):
-            network = f"{subnet['name']} {subnet['net_addr']}/{subnet['prefix']}"
-            prompt = f"$:-{hostname} interface for {network} (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> "
-            while text := read_input(prompt):
-                try:
-                    interface = parse_interface(text)
-                    if interface in links:
-                        raise ValueError(f"{interface} is already used for {links[interface][0]['name']}")
-                    links[interface] = subnet, router_address(subnet, routers_in[i])
-                except ValueError as e:
-                    print_error(e)
-                    continue
-                routers_in[i] += 1
-                break
+            def parse(text):
+                interface = parse_interface(text)
+                if interface in links:
+                    raise ValueError(f"{interface} is already used for {links[interface][0]['name']}")
+                return interface, router_address(subnet, routers_in[i])
 
-        if links:
-            hostnames.add(hostname.lower())
-            print()
-            show_report(format_router(hostname, router_commands(hostname, links)))
-        else:
+            network = f"{subnet['name']} {subnet['net_addr']}/{subnet['prefix']}"
+            answer = ask(f"$:-{hostname} interface for {network} "
+                         "(g0/0, VLAN 10: g0/0.10, empty = not connected) ==> ", parse)
+            if answer:
+                interface, address = answer
+                links[interface] = subnet, address
+                routers_in[i] += 1
+
+        if not links:
             print(f"{hostname} is not connected to any subnet, nothing to configure.\n")
+            continue
+        hostnames.add(hostname.lower())
+        print()
+        show_report(format_commands(hostname, router_commands(hostname, links)))
+        for port, vlans in trunk_vlans(links).items():
+            run_switches(f"{hostname} {port}", vlans, hostnames)
+
+
+def run_switches(router_port: str, vlans: dict, hostnames: set):
+    """Ask for the ports of the switches behind a router port with VLANs and show their commands."""
+    vlan_names = ", ".join(f"{vlan} {name}" for vlan, name in vlans.items())
+    print(f"Switches connected to {router_port}, VLANs: {vlan_names}. Empty switch name = finish.")
+    while hostname := ask_hostname("$:-Switch name (example: S1) ==> ", hostnames):
+        used = []
+
+        def ask_ports(prompt):
+            ports = ask(f"$:-{hostname} {prompt} ==> ", lambda text: parse_ports(text, used)) or []
+            used.extend(ports)
+            return ports
+
+        while not (trunks := ask_ports("trunk ports to the router and other switches (example: g0/1)")):
+            print_error(f"{hostname} needs at least one trunk port")
+        access = {vlan: ask_ports(f"ports for VLAN {vlan} {name} (example: fa0/1-10, empty = none)")
+                  for vlan, name in vlans.items()}
+
+        hostnames.add(hostname.lower())
+        print()
+        show_report(format_commands(hostname, switch_commands(hostname, vlans, trunks, access)))
 
 
 def run():
