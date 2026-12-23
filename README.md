@@ -8,7 +8,7 @@
 
 </div>
 
-A modular Python CLI utility designed to automate subnet calculations, IP conversions, and network boundary analysis. This tool was engineered specifically to streamline network design and configuration workflows inside **Cisco Packet Tracer**.
+A modular Python CLI utility designed to automate subnet calculations, IP conversions, and network boundary analysis. This tool was engineered specifically to streamline network design, VLSM planning, and configuration workflows inside **Cisco Packet Tracer**.
 
 
 <div align="center">
@@ -35,6 +35,7 @@ The application processes raw network data dynamically to output complete diagno
 * **Bitwise AND Logic Matrix:** Performs exact logical multiplication on binary streams to determine the base Network Address.
 * **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
 * **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
+* **VLSM Planning:** Type `vlsm` to split a network into subnets of different sizes. The largest subnets are placed first, so no addresses are lost between them.
 * **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
 
 
@@ -57,11 +58,13 @@ IP-Conversion/
 │   ├── __init__.py
 │   ├── calculator.py
 │   ├── logger.py
-│   └── ui.py
+│   ├── ui.py
+│   └── vlsm.py
 ├── tests/
 │   ├── __init__.py
 │   ├── test_calculator.py
-│   └── test_main.py
+│   ├── test_main.py
+│   └── test_vlsm.py
 └── .github/workflows/
     └── tests.yml
 ```
@@ -98,11 +101,47 @@ python -m unittest
 
 <div align="center">
   
+## 🧩 VLSM Example
+
+</div>
+
+Type `vlsm`, enter the network, then add the subnets one per line or separated by commas. An empty line shows the plan:
+
+```text
+$:-Enter IP-Address (192.168.1.10 or 192.168.1.10/24) or 'vlsm' ==> vlsm
+$:-Enter network to split (192.168.1.0/24) ==> 192.168.1.0/24
+Enter a name and the number of hosts, count the router's IP too. Empty line = calculate.
+$:-Subnet 1 (example: Sales 50) ==> IT 20
+$:-Subnet 2 (example: Sales 50) ==> Sales 50, R1-R2 2
+$:-Subnet 4 (example: Sales 50) ==> 
+
+---->VLSM plan for 192.168.1.0/24:
+
+Subnet  Needed  Usable  Network          Mask             First IP      Last IP       Broadcast
+--------------------------------------------------------------------------------------------------
+Sales   50      62      192.168.1.0/26   255.255.255.192  192.168.1.1   192.168.1.62  192.168.1.63
+IT      20      30      192.168.1.64/27  255.255.255.224  192.168.1.65  192.168.1.94  192.168.1.95
+R1-R2   2       2       192.168.1.96/30  255.255.255.252  192.168.1.97  192.168.1.98  192.168.1.99
+
+Used addresses: 100 of 256
+Free addresses: 156 (192.168.1.100 - 192.168.1.255)
+```
+
+* The number of hosts must include every address that a device will use, the router interface as well.
+* The smallest subnet is a `/30`, the usual size for a link between two routers.
+* A subnet that does not fit is refused at once, and the subnets entered before it are kept.
+
+
+<div align="center">
+  
 ## 📈 Changelog & Version History
 
 </div>
 
-### 🟢 Version 1.1 (Current Stable)
+### 🟢 Version 1.2 (Current Stable)
+* **Add:** VLSM calculator (`vlsm` command): splits a network into subnets for a given number of hosts and shows the free space left.
+
+### 🟡 Version 1.1
 * **Fix:** Last IP and broadcast address are now correct for masks from `/0` to `/23` (previously `172.16.0.65534` instead of `172.16.255.254`).
 * **Fix:** Correct results for `/31` and `/32`.
 * **Fix:** Invalid IP addresses and subnet masks are rejected with a clear message.
