@@ -73,6 +73,28 @@ class MainTest(unittest.TestCase):
                 self.assertFalse(self.log.exists())
                 self.assertIn("vlsm", self.input.call_args.args[0])
 
+    def test_ios_commands_for_two_routers(self):
+        output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, R1-R2 2", "",
+                              "R1", "g0/0", "s0/0/0", "R2", "", "s0/0/0", "")
+        r1, r2 = output.split("---->Cisco IOS commands for ")[1:]
+        self.assertIn(" ip address 192.168.1.1 255.255.255.192\n", r1)
+        self.assertIn(" ip address 192.168.1.65 255.255.255.252\n", r1)
+        self.assertIn(" ip address 192.168.1.66 255.255.255.252\n", r2)
+        self.assertNotIn("GigabitEthernet", r2)
+        log = self.log.read_text(encoding="utf-8")
+        self.assertIn("commands for R1:", log)
+        self.assertIn("commands for R2:", log)
+        self.assertIn("'vlsm'", self.input.call_args.args[0])
+
+    def test_ios_errors_ask_again(self):
+        output = self.run_app("vlsm", "192.168.1.0/24", "A 50, B 20", "",
+                              "R 1", "R1", "x0", "g0/0", "gig0/0", "g0/1", "r1", "R2", "", "")
+        self.assertEqual(output.count("ERROR"), 4)
+        self.assertIn("GigabitEthernet0/0 is already used for A", output)
+        self.assertIn("r1 already has its commands", output)
+        self.assertIn("R2 is not connected to any subnet", output)
+        self.assertRegex(output, r"interface GigabitEthernet0/1\n description B\n ip address 192\.168\.1\.65 ")
+
     def test_unwritable_log_still_shows_result(self):
         self.log.mkdir()
         output = self.run_app("10.0.0.1/24")
