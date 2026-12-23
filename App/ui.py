@@ -45,5 +45,5 @@ def format_vlsm(plan: dict) -> str:
     ])
 
 
-def format_router(hostname: str, commands: list) -> str:
+def format_commands(hostname: str, commands: list) -> str:
     return "\n".join([f"---->Cisco IOS commands for {hostname}:", "", *commands, ""])
