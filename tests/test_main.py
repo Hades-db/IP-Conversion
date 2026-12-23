@@ -86,6 +86,13 @@ class MainTest(unittest.TestCase):
         self.assertIn("commands for R2:", log)
         self.assertIn("'vlsm'", self.input.call_args.args[0])
 
+    def test_ios_vlan_subinterfaces(self):
+        output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, IT 20", "",
+                              "R1", "g0/0.10", "gig0/0.10", "g0/0.20", "")
+        self.assertIn("GigabitEthernet0/0.10 is already used for Sales", output)
+        self.assertIn(" encapsulation dot1Q 10\n ip address 192.168.1.1 255.255.255.192\n", output)
+        self.assertIn(" encapsulation dot1Q 20\n ip address 192.168.1.65 255.255.255.224\n", output)
+
     def test_ios_errors_ask_again(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "A 50, B 20", "",
                               "R 1", "R1", "x0", "g0/0", "gig0/0", "g0/1", "r1", "R2", "", "")

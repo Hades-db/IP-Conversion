@@ -17,16 +17,25 @@ class ParseTest(unittest.TestCase):
             ("GigabitEthernet 0/0/0", "GigabitEthernet0/0/0"), ("fa0/1", "FastEthernet0/1"),
             ("Se0/1/0", "Serial0/1/0"), ("e0", "Ethernet0"), ("te1/1/1", "TenGigabitEthernet1/1/1"),
             ("lo0", "Loopback0"), ("vlan 10", "Vlan10"), ("po1", "Port-channel1"),
+            ("g0/0.10", "GigabitEthernet0/0.10"), ("Gig0/0/1.4094", "GigabitEthernet0/0/1.4094"),
+            ("fa 0/0.010", "FastEthernet0/0.10"), ("po1.1", "Port-channel1.1"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(parse_interface(text), expected)
 
     def test_invalid_interfaces_are_rejected(self):
-        for text in ("g", "0/0", "x0/0", "g0/", "g0//1", "gigabitethernets0/0", "g٠/٠", "g0/0 up", "192.168.1.1"):
-            with self.subTest(text=text), self.assertRaises(ValueError):
+        for text in ("g", "0/0", "x0/0", "g0/", "g0//1", "gigabitethernets0/0", "g٠/٠", "g0/0 up", "192.168.1.1",
+                     "g0/0.", "g0/0.10.20", "g0/0.x"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Invalid interface.*examples"):
                 parse_interface(text)
-        with self.assertRaisesRegex(ValueError, "subinterface"):
-            parse_interface("g0/0.10")
+
+    def test_invalid_vlans_are_rejected(self):
+        for text in ("g0/0.0", "g0/0.4095"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "from 1 to 4094"):
+                parse_interface(text)
+        for text in ("s0/0/0.10", "lo0.10", "vlan10.10"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "only on Ethernet"):
+                parse_interface(text)
 
     def test_hostname(self):
         for text in ("R1", "r", "Branch-Office-2", "R" * 63):
@@ -61,6 +70,41 @@ router ospf 1
  network 192.168.1.0 0.0.0.63 area 0
  network 192.168.1.64 0.0.0.3 area 0
 end""")
+
+    def test_vlan_subinterfaces(self):
+        sales, it, link = subnets("Sales 50, IT 20, R1-R2 2")
+        commands = router_commands("R1", {
+            "GigabitEthernet0/0.10": (sales, "192.168.1.1"),
+            "GigabitEthernet0/0.20": (it, "192.168.1.65"),
+            "GigabitEthernet0/1": (link, "192.168.1.97"),
+        })
+        self.assertEqual("\n".join(commands[3:-5]), """\
+interface GigabitEthernet0/0
+ no shutdown
+ exit
+interface GigabitEthernet0/0.10
+ description Sales
+ encapsulation dot1Q 10
+ ip address 192.168.1.1 255.255.255.192
+ exit
+interface GigabitEthernet0/0.20
+ description IT
+ encapsulation dot1Q 20
+ ip address 192.168.1.65 255.255.255.224
+ exit
+interface GigabitEthernet0/1
+ description R1-R2
+ ip address 192.168.1.97 255.255.255.252
+ no shutdown
+ exit""")
+
+    def test_physical_interface_with_its_own_address_is_configured_once(self):
+        sales, it = subnets("Sales 50, IT 20")
+        for order in (("GigabitEthernet0/0", "GigabitEthernet0/0.20"), ("GigabitEthernet0/0.20", "GigabitEthernet0/0")):
+            with self.subTest(order=order):
+                commands = router_commands("R1", dict(zip(order, ((sales, "192.168.1.1"), (it, "192.168.1.65")))))
+                self.assertEqual(commands.count("interface GigabitEthernet0/0"), 1)
+                self.assertEqual(commands.count(" no shutdown"), 1)
 
     def test_names_the_console_cannot_take_are_left_out(self):
         for name in ("Бухгалтерия", "Sales?", "Sa\x1bles"):

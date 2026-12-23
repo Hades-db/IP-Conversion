@@ -92,7 +92,8 @@ def run_ios(subnets: list):
         links = {}
         for i, subnet in enumerate(subnets):
             network = f"{subnet['name']} {subnet['net_addr']}/{subnet['prefix']}"
-            while text := read_input(f"$:-{hostname} interface for {network} (g0/0, empty = not connected) ==> "):
+            prompt = f"$:-{hostname} interface for {network} (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> "
+            while text := read_input(prompt):
                 try:
                     interface = parse_interface(text)
                     if interface in links:
