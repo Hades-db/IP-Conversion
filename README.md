@@ -145,9 +145,9 @@ After a VLSM plan the program asks for the routers and their interfaces. Press E
 
 ```text
 $:-Router name (example: R1) ==> R1
-$:-R1 interface for Sales 192.168.1.0/26 (g0/0, empty = not connected) ==> g0/0
-$:-R1 interface for IT 192.168.1.64/27 (g0/0, empty = not connected) ==> g0/1
-$:-R1 interface for R1-R2 192.168.1.96/30 (g0/0, empty = not connected) ==> s0/0/0
+$:-R1 interface for Sales 192.168.1.0/26 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> g0/0
+$:-R1 interface for IT 192.168.1.64/27 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> g0/1
+$:-R1 interface for R1-R2 192.168.1.96/30 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> s0/0/0
 
 ---->Cisco IOS commands for R1:
 
@@ -180,8 +180,38 @@ end
 * On a new router, answer `no` to the initial configuration dialog, press Enter to get the `Router>` prompt and paste the commands there.
 * If the lab does not use OSPF, do not paste the lines from `router ospf 1` to the last `network`.
 * If a serial link stays down, set `clock rate 64000` on the interface with the DCE end of the cable.
-* Subinterfaces for VLANs (`g0/0.10`) are not supported yet.
 * Subnet names go to `description` only if they are in Latin letters, because the IOS console does not take other alphabets.
+
+### VLANs on one router port (router-on-a-stick)
+
+Enter a subinterface such as `g0/0.10`: the number after the dot is the VLAN number. For `g0/0.10` and `g0/0.20` the program writes:
+
+```text
+interface GigabitEthernet0/0
+ no shutdown
+ exit
+interface GigabitEthernet0/0.10
+ description Sales
+ encapsulation dot1Q 10
+ ip address 192.168.1.1 255.255.255.192
+ exit
+interface GigabitEthernet0/0.20
+ description IT
+ encapsulation dot1Q 20
+ ip address 192.168.1.65 255.255.255.224
+ exit
+```
+
+The switch is configured separately. Its port to the router must be a trunk, and the VLANs must exist (use your own port number):
+
+```text
+vlan 10
+vlan 20
+interface g0/1
+ switchport mode trunk
+```
+
+If one of the VLANs is the native VLAN of the trunk, add `native` to its command: `encapsulation dot1Q 99 native`.
 
 
 <div align="center">
@@ -190,7 +220,10 @@ end
 
 </div>
 
-### 🟢 Version 1.3 (Current Stable)
+### 🟢 Version 1.4 (Current Stable)
+* **Add:** VLAN subinterfaces (`g0/0.10`) with `encapsulation dot1Q` in the Cisco IOS commands.
+
+### 🟡 Version 1.3
 * **Add:** Cisco IOS commands for the routers of a VLSM plan: interfaces, addresses and OSPF.
 
 ### 🟡 Version 1.2
