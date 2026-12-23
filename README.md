@@ -8,7 +8,7 @@
 
 </div>
 
-A production-ready, modular Python CLI utility designed to automate subnet calculations, IP conversions, and network boundary analysis. This tool was engineered specifically to streamline network design, VLSM mapping, and configuration workflows inside **Cisco Packet Tracer**.
+A modular Python CLI utility designed to automate subnet calculations, IP conversions, and network boundary analysis. This tool was engineered specifically to streamline network design and configuration workflows inside **Cisco Packet Tracer**.
 
 
 <div align="center">
@@ -18,7 +18,7 @@ A production-ready, modular Python CLI utility designed to automate subnet calcu
 </div>
 
 * **The Problem:** Configuring routers, switches, and access control lists (ACLs) in **Cisco Packet Tracer** requires constant calculation of subnet boundaries. Manually performing bitwise AND operations, converting masks to binary to find host bits, and calculating exact usable ranges is slow, tedious, and prone to mistakes during lab sessions or CCNA exams.
-* **The Solution:** This utility automates the entire subnetting lifecycle. By entering a host IP and a Subnet Mask, the script instantly evaluates the binary structure, isolates the true network address, maps usable host ranges, and logs the results.
+* **The Solution:** This utility automates the entire subnetting lifecycle. By entering a host IP and a Subnet Mask (or a prefix such as `/24`), the script instantly evaluates the binary structure, isolates the true network address, maps usable host ranges, and logs the results.
 
 
 <div align="center">
@@ -28,11 +28,14 @@ A production-ready, modular Python CLI utility designed to automate subnet calcu
 </div>
 
 The application processes raw network data dynamically to output complete diagnostics:
-* **Bidirectional Binary Parsing:** Converts standard IPv4 dot-decimal inputs into structured, 8-bit padded binary streams.
-* **Automated Host Calculation:** Analyzes subnet mask zeros to compute the maximum number of assignable IP addresses (\(2^n - 2\)).
+* **Binary Conversion:** Converts standard IPv4 dot-decimal inputs into structured, 8-bit padded binary streams.
+* **Flexible Mask Input:** Accepts `255.255.255.0`, `/24`, `24`, or everything in one line: `192.168.1.10/24`.
+* **Input Validation:** Rejects impossible addresses and masks (for example `999.1.1.1` or `255.0.255.0`) and explains what is wrong.
+* **Automated Host Calculation:** Analyzes subnet mask zeros to compute the total number of addresses (`2^n`) and usable hosts (`2^n - 2`; for `/31` and `/32` every address is usable).
 * **Bitwise AND Logic Matrix:** Performs exact logical multiplication on binary streams to determine the base Network Address.
-* **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address**.
-* **Persistent History Logging:** Automatically appends every calculation log into an `outputdata.txt` file for easy copying into Cisco IOS device configuration notes.
+* **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
+* **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
+* **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
 
 
 <div align="center">
@@ -50,11 +53,17 @@ IP-Conversion/
 ├── README.md
 ├── banner.png
 ├── main.py
-└── App/
-    ├── __init__.py
-    ├── calculator.py
-    ├── logger.py
-    └── ui.py
+├── App/
+│   ├── __init__.py
+│   ├── calculator.py
+│   ├── logger.py
+│   └── ui.py
+├── tests/
+│   ├── __init__.py
+│   ├── test_calculator.py
+│   └── test_main.py
+└── .github/workflows/
+    └── tests.yml
 ```
 
 
@@ -63,6 +72,8 @@ IP-Conversion/
 ## 🚀 How to Run Locally
 
 </div>
+
+Requires Python 3.10 or newer. No other packages are needed.
 
 1. Clone the repository:
    ```bash
@@ -76,7 +87,13 @@ IP-Conversion/
    ```bash
    python main.py
    ```
-4. Access your dynamic network log history inside: `outputdata.txt`
+4. Type `exit` or press Ctrl+C to quit.
+5. Access your dynamic network log history inside: `outputdata.txt`
+
+To run the tests:
+```bash
+python -m unittest
+```
 
 
 <div align="center">
@@ -85,7 +102,16 @@ IP-Conversion/
 
 </div>
 
-### 🟢 Version 1.0 (Current Stable)
+### 🟢 Version 1.1 (Current Stable)
+* **Fix:** Last IP and broadcast address are now correct for masks from `/0` to `/23` (previously `172.16.0.65534` instead of `172.16.255.254`).
+* **Fix:** Correct results for `/31` and `/32`.
+* **Fix:** Invalid IP addresses and subnet masks are rejected with a clear message.
+* **Fix:** The program exits on Ctrl+D and at the end of piped input instead of looping forever.
+* **Add:** Prefix input (`/24`, `192.168.1.10/24`), wildcard mask, total address count, `exit` command.
+* **Add:** Date and time in the history file.
+* **Add:** Automated tests.
+
+### 🟡 Version 1.0
 * **Add:** Automated dynamic backup system (Saves all output text analysis to a local text file).
 * **Add:** Robust exception handling (Clear visual output showing what caused the runtime error).
 * **Fix:** Deep code refactoring (Corrected the appearance, structure, and readability of the code).
@@ -93,7 +119,11 @@ IP-Conversion/
 
 ### 🟡 Version 0.5
 * **Add:** Zero-bit analyzer in Subnet Mask binary streams.
-* **Add:** Network host pool capacity calculation (\(2^n - 2\)).
+* **Add:** Network host pool capacity calculation (`2^n - 2`).
 * **Add:** Automated calculations for Network Last IP and Broadcast address destinations.
 * **Fix:** Restructured mathematical logic inside core functions.
 * **Fix:** Improved visual code console output formatting.
+
+---
+
+This is an independent educational project. It is not affiliated with or endorsed by Cisco Systems, Inc.
