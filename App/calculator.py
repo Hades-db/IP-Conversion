@@ -1,38 +1,70 @@
-def dec_to_bin(ipdeccode: str) -> str:
-    return ".".join(format(int(x), "08b") for x in ipdeccode.split("."))
+from ipaddress import AddressValueError, IPv4Address
 
-def subnet_mask_to_bin(masktobin: str) -> str:
-    return ".".join(format(int(x), "08b") for x in masktobin.split("."))
+ALL_ONES = 0xFFFFFFFF
 
-def count_zeros(bin_str: str) -> int:
-    return bin_str.count('0')
 
-def logical_and_with_dots(bin_str1: str, bin_str2: str) -> str:
-    parts1, parts2 = bin_str1.split('.'), bin_str2.split('.')
-    if len(parts1) != len(parts2):
-        raise ValueError("The number of octets does not match!")
-    
-    result_parts = []
-    for part1, part2 in zip(parts1, parts2):
-        if len(part1) != len(part2):
-            raise ValueError("String lengths do not match!")
-        result_parts.append("".join('1' if b1 == '1' and b2 == '1' else '0' for b1, b2 in zip(part1, part2)))
-    return '.'.join(result_parts)
+def parse_ip(text: str) -> IPv4Address:
+    try:
+        return IPv4Address(text.strip())
+    except AddressValueError as e:
+        raise ValueError(f"Invalid IP address: {e}") from None
 
-def bin_to_dec(ipbin: str) -> str:
-    return ".".join(str(int(x, 2)) for x in ipbin.split("."))
 
-def increment_last_digit(ipdec: str) -> str:
-    octets = ipdec.split('.')
-    octets[-1] = str(int(octets[-1]) + 1)
-    return '.'.join(octets)
+def parse_mask(text: str) -> IPv4Address:
+    """Accept a dotted mask (255.255.255.0) or a prefix length (/24 or 24)."""
+    text = text.strip()
+    prefix = text.removeprefix("/").strip()
 
-def last_ip_address(lastip: str, total_hosts: int) -> str:
-    octets = lastip.split('.')
-    octets[-1] = str(int(octets[-1]) + total_hosts)
-    return '.'.join(octets)
+    if prefix.isascii() and prefix.isdigit():
+        if int(prefix) > 32:
+            raise ValueError(f"Invalid subnet mask: prefix must be from 0 to 32, got '{text}'")
+        host_bits = 32 - int(prefix)
+        return IPv4Address(ALL_ONES >> host_bits << host_bits)
 
-def broadcast_ip_address(lastip: str, total_hosts: int) -> str:
-    octets = lastip.split('.')
-    octets[-1] = str(int(octets[-1]) + total_hosts + 1)
-    return '.'.join(octets)
+    try:
+        mask = IPv4Address(prefix)
+    except AddressValueError as e:
+        raise ValueError(f"Invalid subnet mask: {e}") from None
+
+    # In a real mask the zeros are all on the right, so the inverted value is 2^n - 1.
+    wildcard = int(mask) ^ ALL_ONES
+    if wildcard & (wildcard + 1):
+        raise ValueError(f"Invalid subnet mask: '{text}' must be ones followed by zeros in binary")
+    return mask
+
+
+def to_bin(address: IPv4Address) -> str:
+    return ".".join(format(octet, "08b") for octet in address.packed)
+
+
+def calculate(ip_text: str, mask_text: str) -> dict:
+    ip = parse_ip(ip_text)
+    mask = parse_mask(mask_text)
+
+    mask_bin = to_bin(mask)
+    zeros = mask_bin.count("0")
+    total = 2 ** zeros
+
+    wildcard = IPv4Address(int(mask) ^ ALL_ONES)
+    network = IPv4Address(int(ip) & int(mask))
+    last_address = IPv4Address(int(network) | int(wildcard))
+
+    if zeros >= 2:
+        hosts = total - 2
+        first_ip, last_ip = network + 1, last_address - 1
+        broadcast_ip = str(last_address)
+    else:
+        # /31 (point-to-point link, RFC 3021) and /32 (single host):
+        # every address is usable and there is no broadcast address.
+        hosts = total
+        first_ip, last_ip = network, last_address
+        broadcast_ip = None
+
+    return {
+        "ip_dec": str(ip), "ip_bin": to_bin(ip),
+        "mask_dec": str(mask), "mask_bin": mask_bin,
+        "prefix": 32 - zeros, "wildcard": str(wildcard),
+        "zeros": zeros, "total": total, "hosts": hosts,
+        "and_result": to_bin(network), "net_addr": str(network),
+        "first_ip": str(first_ip), "last_ip": str(last_ip), "broadcast_ip": broadcast_ip,
+    }
