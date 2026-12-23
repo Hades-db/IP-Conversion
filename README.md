@@ -36,7 +36,7 @@ The application processes raw network data dynamically to output complete diagno
 * **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
 * **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
 * **VLSM Planning:** Type `vlsm` to split a network into subnets of different sizes. The largest subnets are placed first, so no addresses are lost between them.
-* **Cisco IOS Commands:** Generates ready-to-paste commands for the routers (interfaces, VLAN subinterfaces, OSPF) and switches (VLANs, trunk and access ports) of a VLSM plan.
+* **Cisco IOS Commands:** Generates ready-to-paste commands for the routers (interfaces, VLAN subinterfaces, DHCP, OSPF) and switches (VLANs, trunk and access ports) of a VLSM plan.
 * **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
 
 
@@ -148,6 +148,7 @@ $:-Router name (example: R1) ==> R1
 $:-R1 interface for Sales 192.168.1.0/26 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> g0/0
 $:-R1 interface for IT 192.168.1.64/27 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> g0/1
 $:-R1 interface for R1-R2 192.168.1.96/30 (g0/0, VLAN 10: g0/0.10, empty = not connected) ==> s0/0/0
+$:-R1 DHCP for subnets: 1 Sales, 2 IT (example: 1, 2 or all, empty = none) ==> 
 
 ---->Cisco IOS commands for R1:
 
@@ -202,6 +203,36 @@ interface GigabitEthernet0/0.20
  exit
 ```
 
+### DHCP
+
+Answer the DHCP question with subnet numbers or `all`, and the router gives out addresses in these subnets:
+
+```text
+$:-R1 DHCP for subnets: 1 Sales, 2 IT (example: 1, 2 or all, empty = none) ==> all
+$:-DNS server for DHCP (example: 8.8.8.8, empty = none) ==> 8.8.8.8
+```
+
+The commands for the router then also have:
+
+```text
+ip dhcp excluded-address 192.168.1.1 192.168.1.10
+ip dhcp excluded-address 192.168.1.65 192.168.1.74
+ip dhcp pool Sales
+ network 192.168.1.0 255.255.255.192
+ default-router 192.168.1.1
+ dns-server 8.8.8.8
+ exit
+ip dhcp pool IT
+ network 192.168.1.64 255.255.255.224
+ default-router 192.168.1.65
+ dns-server 8.8.8.8
+ exit
+```
+
+* The first addresses, up to 10, are kept for routers and devices with static addresses. In a tight subnet fewer are kept, so that every planned host still gets an address.
+* Only one router gives out addresses in a subnet. Links between routers (`/30`, serial) are not offered.
+* On a PC choose DHCP in Desktop → IP Configuration.
+
 ### Switch commands
 
 If a router has VLAN subinterfaces, the program then asks for the switches connected to that router port:
@@ -250,7 +281,10 @@ end
 
 </div>
 
-### 🟢 Version 1.5 (Current Stable)
+### 🟢 Version 1.6 (Current Stable)
+* **Add:** DHCP server commands for the chosen subnets of a router.
+
+### 🟡 Version 1.5
 * **Add:** Cisco IOS commands for switches: VLANs, trunk ports and access ports.
 * **Fix:** VLAN 1 on a subinterface is marked as `native`, the reserved VLANs 1002-1005 are refused.
 

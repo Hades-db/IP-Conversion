@@ -22,6 +22,9 @@ class MainTest(unittest.TestCase):
             main.main()
         return output.getvalue()
 
+    def prompts(self):
+        return "\n".join(call.args[0] for call in self.input.call_args_list)
+
     def test_result_is_printed_and_logged(self):
         output = self.run_app("172.16.5.9", "255.255.0.0")
         self.assertIn("172.16.255.254", output)
@@ -75,7 +78,7 @@ class MainTest(unittest.TestCase):
 
     def test_ios_commands_for_two_routers(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, R1-R2 2", "",
-                              "R1", "g0/0", "s0/0/0", "R2", "", "s0/0/0", "")
+                              "R1", "g0/0", "s0/0/0", "", "R2", "", "s0/0/0", "")
         r1, r2 = output.split("---->Cisco IOS commands for ")[1:]
         self.assertIn(" ip address 192.168.1.1 255.255.255.192\n", r1)
         self.assertIn(" ip address 192.168.1.65 255.255.255.252\n", r1)
@@ -88,14 +91,14 @@ class MainTest(unittest.TestCase):
 
     def test_ios_vlan_subinterfaces(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, IT 20", "",
-                              "R1", "g0/0.10", "gig0/0.10", "g0/0.20", "")
+                              "R1", "g0/0.10", "gig0/0.10", "g0/0.20", "", "")
         self.assertIn("GigabitEthernet0/0.10 is already used for Sales", output)
         self.assertIn(" encapsulation dot1Q 10\n ip address 192.168.1.1 255.255.255.192\n", output)
         self.assertIn(" encapsulation dot1Q 20\n ip address 192.168.1.65 255.255.255.224\n", output)
 
     def test_switch_commands(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, IT 20", "",
-                              "R1", "g0/0.10", "g0/0.20",
+                              "R1", "g0/0.10", "g0/0.20", "",
                               "r1", "S1", "", "g0/1-2", "fa0/1-10", "fa0/10", "fa0/11-20",
                               "s1", "S2", "g0/1", "", "fa0/1", "",
                               "R2", "", "", "")
@@ -115,14 +118,32 @@ class MainTest(unittest.TestCase):
 
     def test_switches_are_asked_for_every_router_port_with_vlans(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "A 50, B 20, C 10", "",
-                              "R1", "g0/0.10", "g0/1.10", "g0/2", "", "", "")
+                              "R1", "g0/0.10", "g0/1.10", "g0/2", "", "", "", "")
         self.assertIn("connected to R1 GigabitEthernet0/0, VLANs: 10 A.", output)
         self.assertIn("connected to R1 GigabitEthernet0/1, VLANs: 10 B.", output)
         self.assertEqual(output.count("Switches connected"), 2)
 
+    def test_dhcp(self):
+        output = self.run_app("vlsm", "192.168.1.0/24", "Sales 50, IT 30, Lab 5, R1-R2 2", "",
+                              "R1", "g0/0", "g0/1", "", "g0/2", "3", "1, 2", "8.8.8", "8.8.8.8",
+                              "R2", "g0/0", "g0/1", "", "g0/2", "s0/0/0", "1", "", "")
+        self.assertIn("R1 DHCP for subnets: 1 Sales, 2 IT (example", self.prompts())
+        self.assertIn("R2 DHCP for subnets: 1 Lab (example", self.prompts())
+        for error in ("Invalid choice: '3'", "Invalid IP address", "DHCP gives out all the other addresses of IT"):
+            self.assertEqual(output.count(error), 1)
+        r1, r2 = output.split("---->Cisco IOS commands for R")[1:]
+        self.assertIn("ip dhcp excluded-address 192.168.1.1 192.168.1.10\nip dhcp excluded-address 192.168.1.65\n", r1)
+        self.assertEqual(r1.count(" dns-server 8.8.8.8\n"), 2)
+        self.assertIn(" ip address 192.168.1.2 255.255.255.192\n", r2)
+        self.assertIn("ip dhcp pool Lab\n network 192.168.1.96 255.255.255.248\n default-router 192.168.1.97\n exit\n", r2)
+
+    def test_dhcp_is_not_offered_without_suitable_subnets(self):
+        self.run_app("vlsm", "192.168.1.0/24", "A 50, B 20, R1-R2 2", "", "R1", "s0/0/0", "lo0", "g0/0", "")
+        self.assertNotIn("DHCP", self.prompts())
+
     def test_ios_errors_ask_again(self):
         output = self.run_app("vlsm", "192.168.1.0/24", "A 50, B 20", "",
-                              "R 1", "R1", "x0", "g0/0", "gig0/0", "g0/1", "r1", "R2", "", "")
+                              "R 1", "R1", "x0", "g0/0", "gig0/0", "g0/1", "", "r1", "R2", "", "")
         self.assertEqual(output.count("ERROR"), 4)
         self.assertIn("GigabitEthernet0/0 is already used for A", output)
         self.assertIn("r1 already has its commands", output)
