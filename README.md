@@ -1,59 +1,26 @@
-<p align="center">
-  <img src="banner.png" alt="IP-Conversion Banner" width="100%">
-</p>
+<p align="center"><img src="banner.svg" alt="IP-Conversion: subnet and VLSM calculator for Cisco Packet Tracer. A cat lies on a network that splits into three subnets." width="100%"></p>
 
-<div align="center">
-  
-# 🌐 IP & Subnet Calculator for Cisco Packet Tracer
+# IP-Conversion
 
-</div>
+A console calculator for network labs in **Cisco Packet Tracer**. Enter an address and a mask, and it shows the network, the hosts and the broadcast address. Enter a list of subnets, and it plans the addresses and writes ready-to-paste commands for routers and switches.
 
-A modular Python CLI utility designed to automate subnet calculations, IP conversions, and network boundary analysis. This tool was engineered specifically to streamline network design, VLSM planning, and configuration workflows inside **Cisco Packet Tracer**.
+## ✨ What it does
 
+* **Calculates a subnet:** network address, first and last usable IP, broadcast, number of hosts, wildcard mask and the binary form.
+* **Understands any mask format:** `255.255.255.0`, `/24`, `24`, or everything in one line: `192.168.1.10/24`. Masks from `/0` to `/32` work.
+* **Explains mistakes.** Impossible addresses and masks such as `999.1.1.1` or `255.0.255.0` are refused with a clear message.
+* **Plans VLSM.** Type `vlsm` to split a network into subnets of different sizes, the largest first.
+* **Writes Cisco IOS commands** for a VLSM plan: interfaces, VLAN subinterfaces, DHCP and OSPF for routers, VLANs, trunk and access ports for switches.
+* **Keeps a history.** Every calculation is saved with its date and time to `outputdata.txt` next to `main.py`.
 
-<div align="center">
-  
-## 🎯 The Core Problem & Solution
-
-</div>
-
-* **The Problem:** Configuring routers, switches, and access control lists (ACLs) in **Cisco Packet Tracer** requires constant calculation of subnet boundaries. Manually performing bitwise AND operations, converting masks to binary to find host bits, and calculating exact usable ranges is slow, tedious, and prone to mistakes during lab sessions or CCNA exams.
-* **The Solution:** This utility automates the entire subnetting lifecycle. By entering a host IP and a Subnet Mask (or a prefix such as `/24`), the script instantly evaluates the binary structure, isolates the true network address, maps usable host ranges, and logs the results.
-
-
-<div align="center">
-  
-## 🛠️ Key Features & Capabilities
-
-</div>
-
-The application processes raw network data dynamically to output complete diagnostics:
-* **Binary Conversion:** Converts standard IPv4 dot-decimal inputs into structured, 8-bit padded binary streams.
-* **Flexible Mask Input:** Accepts `255.255.255.0`, `/24`, `24`, or everything in one line: `192.168.1.10/24`.
-* **Input Validation:** Rejects impossible addresses and masks (for example `999.1.1.1` or `255.0.255.0`) and explains what is wrong.
-* **Automated Host Calculation:** Analyzes subnet mask zeros to compute the total number of addresses (`2^n`) and usable hosts (`2^n - 2`; for `/31` and `/32` every address is usable).
-* **Bitwise AND Logic Matrix:** Performs exact logical multiplication on binary streams to determine the base Network Address.
-* **Boundary Mapping:** Instantly calculates the **First Usable IP**, **Last Usable IP**, and the **Broadcast Address** for any mask from `/0` to `/32`.
-* **Wildcard Mask:** Shows the inverted mask used in Cisco ACL and OSPF commands.
-* **VLSM Planning:** Type `vlsm` to split a network into subnets of different sizes. The largest subnets are placed first, so no addresses are lost between them.
-* **Cisco IOS Commands:** Generates ready-to-paste commands for the routers (interfaces, VLAN subinterfaces, DHCP, OSPF) and switches (VLANs, trunk and access ports) of a VLSM plan.
-* **Persistent History Logging:** Automatically appends every calculation with its date and time to an `outputdata.txt` file next to `main.py` for easy copying into Cisco IOS device configuration notes.
-
-
-<div align="center">
-  
-## 📂 Code Architecture
-
-</div>
-
-The project follows a clean, modular design separating the core engine, presentation layer, and file I/O operations to maintain the *Single Responsibility Principle*:
+## 📂 Structure
 
 ```text
 IP-Conversion/
 ├── .gitignore
 ├── LICENSE
 ├── README.md
-├── banner.png
+├── banner.svg
 ├── main.py
 ├── App/
 │   ├── __init__.py
@@ -72,12 +39,7 @@ IP-Conversion/
     └── tests.yml
 ```
 
-
-<div align="center">
-  
 ## 🚀 How to Run Locally
-
-</div>
 
 Requires Python 3.10 or newer. No other packages are needed.
 
@@ -94,19 +56,14 @@ Requires Python 3.10 or newer. No other packages are needed.
    python main.py
    ```
 4. Type `exit` or press Ctrl+C to quit.
-5. Access your dynamic network log history inside: `outputdata.txt`
+5. The history of calculations is in `outputdata.txt`
 
 To run the tests:
 ```bash
 python -m unittest
 ```
 
-
-<div align="center">
-  
 ## 🧩 VLSM Example
-
-</div>
 
 Type `vlsm`, enter the network, then add the subnets one per line or separated by commas. An empty line shows the plan:
 
@@ -134,12 +91,7 @@ Free addresses: 156 (192.168.1.100 - 192.168.1.255)
 * The smallest subnet is a `/30`, the usual size for a link between two routers.
 * A subnet that does not fit is refused at once, and the subnets entered before it are kept.
 
-
-<div align="center">
-  
 ## ⌨️ Cisco IOS Commands
-
-</div>
 
 After a VLSM plan the program asks for the routers and their interfaces. Press Enter if a router is not connected to a subnet, or at the router name to finish:
 
@@ -274,12 +226,7 @@ end
 * On a multilayer switch (3560 and similar) enter `switchport trunk encapsulation dot1q` before `switchport mode trunk`.
 * VLAN numbers above 1005 usually need `vtp mode transparent` on the switch.
 
-
-<div align="center">
-  
 ## 📈 Changelog & Version History
-
-</div>
 
 ### 🟢 Version 1.6 (Current Stable)
 * **Add:** DHCP server commands for the chosen subnets of a router.
